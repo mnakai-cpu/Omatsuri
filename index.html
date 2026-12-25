@@ -2836,8 +2836,13 @@ async function mpClaim(i){
   const c=MP.seats[i];
   if(i>=0&&c&&c!==MP.cid){ toast("その席はもう使われています"); return false; }
   if(MP.seat>=0&&MP.seat!==i&&MP.seats[MP.seat]===MP.cid) await mpSend("DELETE","seats/"+MP.seat);
+  const prev=MP.seat;
   MP.seat=i;
-  if(i>=0){ MP.seats[i]=MP.cid; await mpSend("PUT","seats/"+i,MP.cid); }
+  if(i>=0){
+    MP.seats[i]=MP.cid;
+    const r=await mpSend("PUT","seats/"+i,MP.cid);
+    if(!r.ok){ delete MP.seats[i]; MP.seat=prev; toast("通信できませんでした。もう一度押してください"); mpBadge(); return false; }
+  }
   mpBadge(); return true;
 }
 function mpMenu(){
@@ -2862,8 +2867,8 @@ function mpLobby(){
           {label:"とじる", main:true, fn:()=>{ MP.lobby=false; closeModal(); if(!S) startSetup(); mpKick(); }}]});
   mb.querySelectorAll("button[data-seat]").forEach(b=>b.onclick=async()=>{
     const i=+b.dataset.seat; const me=MP.seats[i]===MP.cid;
-    if(me){ await mpSend("DELETE","seats/"+i); delete MP.seats[i]; MP.seat=-1; mpBadge(); mpLobby(); }
-    else { if(await mpClaim(i)) mpLobby(); }
+    if(me){ delete MP.seats[i]; MP.seat=-1; mpBadge(); mpLobby(); mpSend("DELETE","seats/"+i); }
+    else { MP.seats[i]=MP.cid; if(MP.seat>=0&&MP.seat!==i){ delete MP.seats[MP.seat]; mpSend("DELETE","seats/"+MP.seat); } MP.seat=i; mpBadge(); mpLobby(); const r=await mpSend("PUT","seats/"+i,MP.cid); if(!r.ok){ toast("通信できませんでした。もう一度押してください"); delete MP.seats[i]; MP.seat=-1; mpBadge(); mpLobby(); } }
   });
 }
 
@@ -2949,6 +2954,7 @@ MP.rawToast=toast;
 try{ document.getElementById("mb").addEventListener("click",ev=>{
   if(MP.role!=="host"||!ev.isTrusted) return;
   const b=ev.target.closest&&ev.target.closest("button"); if(!b) return;
+  if(MP.lobby||b.dataset.seat!==undefined) return;   // 席えらびのボタンは対象外
   const row=b.closest(".mrow");
   let ok;
   if(row){ ok=true; try{ const pl=S.players[+b.dataset.i]; ok=MP.seat<0||!!pl&&(pl.name===NAMES[MP.seat]||!MP.seats[NAMES.indexOf(pl.name)]); }catch(e){} }
